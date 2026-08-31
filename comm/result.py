@@ -122,11 +122,22 @@ def search_line_coverage(lc_files, target_dir, path, extend_info):
             else:
                 matched = True
         extend_info[path]["target_line_coverage_files"].append(f if matched else f + " (not found)")
+    # A report can be selected by more than one pattern. Count each report path
+    # once while preserving the first-match order in the details.
+    unique_target_files = []
+    seen_target_files = set()
+    for f in target_file:
+        if f not in seen_target_files:
+            unique_target_files.append(f)
+            seen_target_files.add(f)
+    target_file = unique_target_files
     # search line coverage in html files
     line_hint = 0
     line_total = 0
     for f in target_file:
         find = 0
+        file_line_hint = 0
+        file_line_total = 0
         with open(f, "r") as file:
             for ln in file.readlines():
                 if find  == 0 and '<td class="headerItem">Lines:</td>' in ln:
@@ -136,20 +147,23 @@ def search_line_coverage(lc_files, target_dir, path, extend_info):
                     number = re.search(r'class="headerCovTableEntry">(\d+)</td>', ln)
                     if number is None:
                         continue
-                    line_hint = int(number.group(1))
+                    file_line_hint = int(number.group(1))
                     find = 2
                 elif find == 2:
                     number = re.search(r'class="headerCovTableEntry">(\d+)</td>', ln)
                     if number is None:
                         continue
-                    line_total = int(number.group(1))
+                    file_line_total = int(number.group(1))
+                    find = 3
                     break
-        if find != 2:
+        if find != 3:
             warning(f"Failed to get line coverage from {f}")
-            line_total = 0
-            line_hint = 0
+            file_line_total = 0
+            file_line_hint = 0
+        line_hint += file_line_hint
+        line_total += file_line_total
         extend_info[path]["matched_line_coverage_files"].append((f.replace(os.path.abspath(
-            os.path.join(target_dir, "..")), ""), line_hint, line_total))
+            os.path.join(target_dir, "..")), ""), file_line_hint, file_line_total))
     return line_hint, line_total
 
 
