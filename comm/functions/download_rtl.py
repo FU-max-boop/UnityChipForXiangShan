@@ -46,7 +46,7 @@ def use_rtl(rtl_file: str, out_dir: str) -> None:
         with tarfile.open(rtl_path, "r:gz") as tar:
             tar.extractall(path=rtl_dir)
     lnk_file = os.path.join(out_dir, "rtl")
-    if os.path.exists(lnk_file):
+    if os.path.lexists(lnk_file):
         debug("Remove old link %s" % lnk_file)
         os.remove(lnk_file)
     os.symlink(os.path.join(rtl_dir, "rtl"), lnk_file)
