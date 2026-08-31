@@ -11,7 +11,7 @@ __all__ = [
     "UnityChipConfig"
 ]
 
-from pydantic import BaseModel, PositiveInt, HttpUrl, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, HttpUrl, Field
 
 from .custom_type import TemplateString
 
@@ -44,10 +44,27 @@ class ReportInformationMetaConfig(BaseModel):
 
 
 class ReportInformationConfig(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
+
     title: TemplateString
     user: ReportInformationUserConfig
-    line_greate: int = PositiveInt()
+    line_grate: int = Field(
+        default=99,
+        ge=1,
+        le=100,
+        validation_alias=AliasChoices("line_grate", "line_greate"),
+        serialization_alias="line_grate",
+    )
     meta: ReportInformationMetaConfig
+
+    @property
+    def line_greate(self) -> int:
+        """Keep the previously exposed misspelled attribute compatible."""
+        return self.line_grate
+
+    @line_greate.setter
+    def line_greate(self, value: int) -> None:
+        self.line_grate = value
 
 
 class ReportConfig(BaseModel):
