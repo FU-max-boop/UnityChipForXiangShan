@@ -36,7 +36,7 @@ import yaml
 
 from ..cfg.model import UnityChipConfig
 from ..functions.base64 import base64_encode, base64_decode
-from ..functions.utils import get_root_dir, get_abs_path, time_format
+from ..functions.utils import get_abs_path, get_root_dir, merge_dict, time_format
 from ..logger import debug
 
 global_cfg = None
@@ -192,7 +192,13 @@ def init_cfg(cfg_file=None, args: list[str] = (), cfg_str_data=None) -> UnityChi
         cfg["load_path"] = default_cfg
     if cfg_file:
         with open(cfg_file, 'r') as f:
-            cfg.update(yaml.safe_load(f))
+            override_cfg = yaml.safe_load(f)
+            if not isinstance(override_cfg, dict):
+                raise TypeError(
+                    f"Config file must contain a YAML mapping, got "
+                    f"{type(override_cfg).__name__}: {cfg_file}"
+                )
+            cfg = merge_dict(cfg, override_cfg)
             cfg["load_path"] = os.path.abspath(cfg_file)
     config = UnityChipConfig.model_validate(cfg)
     for arg in args:
