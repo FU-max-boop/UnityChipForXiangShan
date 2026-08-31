@@ -1,6 +1,11 @@
-from .env import *
+import pytest
+
+_PLACEHOLDER_REASON = (
+    "StoreUnit test template has no stimulus or assertions; implementation pending"
+)
 
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_scalar_dispatch(dut):
 
     """验证标量Store指令派发时分配一个StoreQueue条目
@@ -9,6 +14,7 @@ def test_scalar_dispatch(dut):
         SU_DISPATCH.SCALAR_DISPATCH
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_vector_dispatch(dut):
 
     """验证向量Store指令的一个uop分配多个LSQ条目（根据元素数量）
@@ -17,6 +23,7 @@ def test_vector_dispatch(dut):
         SU_DISPATCH.VECTOR_DISPATCH
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_s0_address_calc(dut):
 
     """验证s0阶段地址计算和仲裁
@@ -25,6 +32,7 @@ def test_s0_address_calc(dut):
         SU_STORE.S0_ADDRESS_CALC 
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_s1_raw_check(dut):
 
     """验证s1阶段RAW冒险检测
@@ -33,6 +41,7 @@ def test_s1_raw_check(dut):
         SU_STORE.S1_RAW_CHECK
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_s2_sq_mark_ready(dut):
 
     """验证s2阶段StoreQueue地址就绪标记 
@@ -41,6 +50,7 @@ def test_s2_sq_mark_ready(dut):
         SU_STORE.S2_SQ_MARK_READY
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_split(dut):
 
     """验证uop拆分成多个元素
@@ -49,6 +59,7 @@ def test_split(dut):
         SU_VECTOR.SPLIT
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_offset(dut):
 
     """验证向量元素的偏移地址计算，以及元素地址是否正确生成
@@ -57,6 +68,7 @@ def test_offset(dut):
         SU_VECTOR.OFFSET
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_tlb_miss(dut):
 
     """ 验证TLB响应信号和指令重发逻辑
@@ -65,6 +77,7 @@ def test_tlb_miss(dut):
         SU_REPLAY.TLB_MISS
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_violation(dut):
 
     """ 验证RAW违例检测机制
@@ -73,6 +86,7 @@ def test_violation(dut):
         SU_RAW.VIOLATION
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_recovery_mech(dut):
 
     """ 验证RAW违例后的恢复机制，包括流水线清空和重定向
@@ -81,6 +95,7 @@ def test_recovery_mech(dut):
         SU_RAW.RECOVERY_MECH
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_write_merge(dut):
 
     """ 验证SBuffer中的写合并功能
@@ -89,6 +104,7 @@ def test_write_merge(dut):
         SU_SBUFFER.WRITE_MERGE
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_plru_replace(dut):
 
     """ 验证SBuffer满时点PLRU替换策略
@@ -97,6 +113,7 @@ def test_plru_replace(dut):
         SU_SBUFFER.PLRU_REPLACE
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_order(dut):
 
         """ 验证MMIO指令的强顺序执行，确保MMIO指令成为ROB头
@@ -105,7 +122,8 @@ def test_order(dut):
         SU_MMIO.ORDER
     """
 
-def test_exception(dut):
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
+def test_mmio_exception(dut):
 
     """ 验证原子指令/向量指令访问MMIO地址空间时触发异常
 
@@ -113,6 +131,7 @@ def test_exception(dut):
         SU_MMIO.EXCEPTION
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_exec(dut):
 
     """ 验证Uncache访问的乱序执行，确保NC指令允许乱序
@@ -121,6 +140,7 @@ def test_exec(dut):
         SU_NC.EXEC
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_forward(dut):
 
     """ 验证Uncache模块store到load转发功能
@@ -129,6 +149,7 @@ def test_forward(dut):
         SU_NC.FORWARD
     """
 
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
 def test_scalar_split(dut):
 
     """ 验证标量指令非对齐访问跨越16B边界时，拆分为两个对齐访问
@@ -137,11 +158,11 @@ def test_scalar_split(dut):
         SU_MISALIGN.SCALAR_SPLIT
     """
 
-def test_exception(dut):
+@pytest.mark.skip(reason=_PLACEHOLDER_REASON)
+def test_misaligned_exception(dut):
 
     """ 验证原子指令、MMIO、NC空间非对齐访问触发异常
 
     测试点：
         SU_MISALIGN.EXCEPTION
     """
-
