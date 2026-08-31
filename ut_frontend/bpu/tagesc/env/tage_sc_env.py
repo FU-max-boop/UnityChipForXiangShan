@@ -1,5 +1,5 @@
 import toffee
-from toffee import Value
+from toffee import ClockCycles
 
 from dut.Tage_SC import DUTTage_SC
 from ut_frontend.bpu.tagesc.agent import PredictAgent
@@ -7,6 +7,10 @@ from ut_frontend.bpu.tagesc.agent.update_agent import UpdateAgent
 from ut_frontend.bpu.tagesc.bundle import BranchPredictDriver, BranchPredictMonitor, ControlBundle, BranchUpdateDriver
 from ut_frontend.bpu.tagesc.bundle.internal import InternalMonitor
 from xspcomm import XData
+
+
+# The current 2K-entry base table takes 2048 cycles to reset.
+RESET_READY_TIMEOUT_CYCLES = 4096
 
 
 class TageSCEnv(toffee.Env):
@@ -37,9 +41,18 @@ class TageSCEnv(toffee.Env):
         self.predict_driver.set_all(0)
         self.update_driver.set_all(0)
 
-    async def reset_dut(self):
+    async def reset_dut(self, timeout_cycles: int = RESET_READY_TIMEOUT_CYCLES):
+        if timeout_cycles <= 0:
+            raise ValueError("timeout_cycles must be greater than zero")
+
         self.dut.reset.value = 1
         self.dut.io_reset_vector.value = 0x80000000
         await self.dut.AStep(1)
         self.dut.reset.value = 0
-        await Value(self.ctrl_bundle.s1_ready, 1)
+        for _ in range(timeout_cycles):
+            await ClockCycles(self.dut, 1)
+            if self.ctrl_bundle.s1_ready.value == 1:
+                return
+        raise TimeoutError(
+            f"TAGE-SC reset timed out waiting for s1_ready=1 after {timeout_cycles} cycles"
+        )
