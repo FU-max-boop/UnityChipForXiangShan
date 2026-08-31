@@ -1,3 +1,4 @@
+from ._test_errors import log_and_reraise
 from .waylookup_fixture import waylookup_env
 from ..env import WayLookupEnv
 import toffee_test
@@ -483,26 +484,18 @@ async def test_bundle_signal_ranges_and_limits(waylookup_env: WayLookupEnv):
     ]
     
     for name, signal, max_val in test_ranges:
-        try:
+        with log_and_reraise(toffee.info, f"{name}: error testing range"):
             # Test zero
             signal.value = 0
             await bundle.step()
             assert signal.value == 0, f"{name} should accept 0"
             
             # Test maximum value (may be truncated by hardware)
-            try:
+            with log_and_reraise(toffee.info, f"{name}: error setting max value {hex(max_val)}"):
                 signal.value = max_val
                 await bundle.step()
                 actual_val = signal.value
                 toffee.info(f"✓ {name}: 0 ✓, max_attempt={hex(max_val)} -> actual={hex(actual_val)}")
-            except Exception as e:
-                toffee.info(f"⚠ {name}: Error setting max value {hex(max_val)} - {e}")
-                # Reset to safe value
-                signal.value = 0
-                await bundle.step()
-            
-        except Exception as e:
-            toffee.info(f"⚠ {name}: Error testing range - {e}")
     
     # Test 2: Update interface ranges
     toffee.info("Test 2: Update interface ranges")
@@ -515,7 +508,7 @@ async def test_bundle_signal_ranges_and_limits(waylookup_env: WayLookupEnv):
     ]
     
     for name, signal, max_val in update_tests:
-        try:
+        with log_and_reraise(toffee.info, f"{name}: error testing range"):
             signal.value = 0
             await bundle.step()
             assert signal.value == 0, f"{name} should accept 0"
@@ -524,11 +517,7 @@ async def test_bundle_signal_ranges_and_limits(waylookup_env: WayLookupEnv):
             await bundle.step()
             actual_val = signal.value
             toffee.info(f"✓ {name}: 0 ✓, max_attempt={hex(max_val)} -> actual={hex(actual_val)}")
-            
-        except Exception as e:
-            toffee.info(f"⚠ {name}: Error testing range - {e}")
     
-    # Here is something wrong,but cant be solved.
     # Test 3: Boolean signal behavior
     toffee.info("Test 3: Boolean signal behavior")
     
@@ -541,7 +530,7 @@ async def test_bundle_signal_ranges_and_limits(waylookup_env: WayLookupEnv):
     }
     
     for name, signal in boolean_signals.items():
-        try:
+        with log_and_reraise(toffee.info, f"{name}: error testing boolean behavior"):
             # Test 0 and 1
             signal.value = 1
             await bundle.step()
@@ -550,10 +539,6 @@ async def test_bundle_signal_ranges_and_limits(waylookup_env: WayLookupEnv):
             signal.value = 0
             await bundle.step()
             assert signal.value == 0, f"{name} should be 0"
-
-            
-        except Exception as e:
-            toffee.info(f"⚠ {name}: Error testing boolean behavior - {e}")
     
     toffee.info("✓ Bundle signal ranges and limits test completed")
 
@@ -649,7 +634,7 @@ async def test_bundle_signal_coverage_complete(waylookup_env: WayLookupEnv):
     
     # Test 1: Top-level signals
     toffee.info("Test 1: Top-level signals (clock, reset)")
-    try:
+    with log_and_reraise(toffee.info, "error accessing top-level signals"):
         clock_val = bundle.clock.value
         reset_val = bundle.reset.value
         toffee.info(f"✓ clock: {clock_val}, reset: {reset_val}")
@@ -662,12 +647,10 @@ async def test_bundle_signal_coverage_complete(waylookup_env: WayLookupEnv):
         await bundle.step()
         assert bundle.reset.value == 0
         toffee.info("✓ Top-level signals accessible and modifiable")
-    except Exception as e:
-        toffee.info(f"⚠ Error accessing top-level signals: {e}")
     
     # Test 2: WayLookup internal signals
     toffee.info("Test 2: WayLookup internal signals")
-    try:
+    with log_and_reraise(toffee.info, "error accessing WayLookup internal signals"):
         read_ptr_value = bundle.WayLookup._readPtr._value.value
         read_ptr_flag = bundle.WayLookup._readPtr._flag.value
         write_ptr_value = bundle.WayLookup._writePtr._value.value
@@ -680,12 +663,10 @@ async def test_bundle_signal_coverage_complete(waylookup_env: WayLookupEnv):
         toffee.info(f"✓ io_write_ready._0: {io_write_ready_0}")
         toffee.info(f"✓ entries_30_waymask_0: {entries_30_waymask_0}")
         toffee.info("✓ WayLookup internal signals all accessible")
-    except Exception as e:
-        toffee.info(f"⚠ Error accessing WayLookup internal signals: {e}")
     
     # Test 3: IO write interface complete coverage
     toffee.info("Test 3: IO write interface complete coverage")
-    try:
+    with log_and_reraise(toffee.info, "error accessing write interface signals"):
         # Write interface basic signals
         write_valid = bundle.io._write._valid.value
         write_ready = bundle.io._write._ready.value
@@ -717,12 +698,10 @@ async def test_bundle_signal_coverage_complete(waylookup_env: WayLookupEnv):
         toffee.info(f"✓ write.gpf.isForVSnonLeafPTE: {gpf_flag}")
         
         toffee.info("✓ Write interface all signals accessible")
-    except Exception as e:
-        toffee.info(f"⚠ Error accessing write interface signals: {e}")
     
     # Test 4: IO read interface complete coverage
     toffee.info("Test 4: IO read interface complete coverage")
-    try:
+    with log_and_reraise(toffee.info, "error accessing read interface signals"):
         # Read interface basic signals
         read_valid = bundle.io._read._valid.value
         read_ready = bundle.io._read._ready.value
@@ -754,12 +733,10 @@ async def test_bundle_signal_coverage_complete(waylookup_env: WayLookupEnv):
         toffee.info(f"✓ read.gpf.isForVSnonLeafPTE: {read_gpf_flag}")
         
         toffee.info("✓ Read interface all signals accessible")
-    except Exception as e:
-        toffee.info(f"⚠ Error accessing read interface signals: {e}")
     
     # Test 5: IO update interface complete coverage
     toffee.info("Test 5: IO update interface complete coverage")
-    try:
+    with log_and_reraise(toffee.info, "error accessing update interface signals"):
         # Update interface basic signals
         update_valid = bundle.io._update._valid.value
         toffee.info(f"✓ update valid: {update_valid}")
@@ -776,12 +753,10 @@ async def test_bundle_signal_coverage_complete(waylookup_env: WayLookupEnv):
             toffee.info(f"✓ update.bits.{field}: {hex(value) if isinstance(value, int) else value}")
         
         toffee.info("✓ Update interface all signals accessible")
-    except Exception as e:
-        toffee.info(f"⚠ Error accessing update interface signals: {e}")
     
     # Test 6: IO flush signal
     toffee.info("Test 6: IO flush signal")
-    try:
+    with log_and_reraise(toffee.info, "error accessing flush signal"):
         flush_val = bundle.io._flush.value
         toffee.info(f"✓ io.flush: {flush_val}")
         
@@ -793,12 +768,10 @@ async def test_bundle_signal_coverage_complete(waylookup_env: WayLookupEnv):
         await bundle.step()
         assert bundle.io._flush.value == 0
         toffee.info("✓ Flush signal accessible and modifiable")
-    except Exception as e:
-        toffee.info(f"⚠ Error accessing flush signal: {e}")
     
     # Test 7: Signal modification coverage
     toffee.info("Test 7: Signal modification coverage test")
-    try:
+    with log_and_reraise(toffee.info, "error in signal modification tests"):
         # Test modifying various input signals
         modification_tests = [
             ("write.valid", bundle.io._write._valid, [0, 1]),
@@ -815,7 +788,7 @@ async def test_bundle_signal_coverage_complete(waylookup_env: WayLookupEnv):
         ]
         
         for signal_name, signal_obj, test_values in modification_tests:
-            try:
+            with log_and_reraise(toffee.info, f"{signal_name}: modification failed"):
                 for test_val in test_values:
                     signal_obj.value = test_val
                     await bundle.step()
@@ -825,12 +798,8 @@ async def test_bundle_signal_coverage_complete(waylookup_env: WayLookupEnv):
                     else:
                         toffee.info(f"x {signal_name}: set={hex(test_val) if isinstance(test_val, int) else test_val} -> actual={hex(actual_val) if isinstance(actual_val, int) else actual_val}")
                     assert actual_val == test_val, f"set {test_val},but actual got {actual_val}"
-            except Exception as e:
-                toffee.info(f"⚠ {signal_name}: modification failed - {e}")
         
         toffee.info("✓ Signal modification coverage completed")
-    except Exception as e:
-        toffee.info(f"⚠ Error in signal modification tests: {e}")
     
     toffee.info("✓ Complete bundle signal coverage test finished successfully")
     toffee.info("✓ All bundle signals have been verified for accessibility and functionality")
