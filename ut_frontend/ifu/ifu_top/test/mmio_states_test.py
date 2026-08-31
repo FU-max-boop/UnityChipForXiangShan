@@ -1,3 +1,5 @@
+import logging
+
 from .top_test_fixture import ifu_top_env
 import toffee_test
 from ..agent import OutsideAgent
@@ -235,19 +237,51 @@ async def test_resend_normal(ifu_top_env):
     ifu_top_env.mmio_group.mark_function("state_transfer", test_resend_normal)
 
 # 一次状态闭环的重新发送
-async def random_once_req(top_agent: OutsideAgent, ifu_ref: IFUReceiverModel):
+# Bound each episode's comparison cycles while retaining wide randomized-backpressure headroom.
+DEFAULT_MMIO_RESEND_MAX_CYCLES = 1000
+
+
+async def random_once_req(
+    top_agent: OutsideAgent,
+    ifu_ref: IFUReceiverModel,
+    max_cycles: int = DEFAULT_MMIO_RESEND_MAX_CYCLES,
+):
+    if type(max_cycles) is not int or max_cycles <= 0:
+        raise ValueError("max_cycles must be a positive integer")
+
     cycle_info: MMIOCycleInfo = MMIOCycleInfo()
     cycle_info.workable_randomize()
-    await top_agent.set_up_before_mmio_states(cycle_info)
-    ifu_ref.set_up_before_mmio_states(cycle_info)
-    while True:
-        mmio_req: MMIOReq = MMIOReq()
-        mmio_req.randomize_with_cycles(cycle_info)
-        ref_state = ifu_ref.deal_with_single_mmio_req(mmio_req)
-        res = await top_agent.cmp_single_mmio_req(mmio_req, ref_state)
-        if res[0] == MMIOState.STATE_COMMITED:
-            break
-    await top_agent.reset_mmio_state()
+    last_state = None
+    primary_error = None
+    try:
+        await top_agent.set_up_before_mmio_states(cycle_info)
+        ifu_ref.set_up_before_mmio_states(cycle_info)
+        for _ in range(max_cycles):
+            mmio_req: MMIOReq = MMIOReq()
+            mmio_req.randomize_with_cycles(cycle_info)
+            ref_state = ifu_ref.deal_with_single_mmio_req(mmio_req)
+            res = await top_agent.cmp_single_mmio_req(mmio_req, ref_state)
+            last_state = res[0]
+            if last_state == MMIOState.STATE_COMMITED:
+                return
+
+        raise TimeoutError(
+            "MMIO resend did not commit within "
+            f"max_cycles={max_cycles}; last_state={last_state!r}; "
+            f"cycle_info={cycle_info!r}"
+        )
+    except BaseException as exc:
+        primary_error = exc
+        raise
+    finally:
+        try:
+            await top_agent.reset_mmio_state()
+        except BaseException:
+            if primary_error is None:
+                raise
+            logging.exception(
+                "MMIO state reset failed while preserving the primary error"
+            )
         
 import time
 import random
@@ -266,6 +300,9 @@ async def test_random_resends(ifu_top_env):
     for i in range(20000):
         if i % 1000 == 0:
             print(f"epoch: {i}")
-        await random_once_req(top_agent, ifu_ref)
+        try:
+            await random_once_req(top_agent, ifu_ref)
+        except TimeoutError as exc:
+            raise TimeoutError(f"{exc}; seed={seed}; episode={i}") from exc
     ifu_top_env.mmio_group.mark_function("state_transfer", test_random_resends)
     ifu_top_env.mmio_group.mark_function("seq_target", test_random_resends)
