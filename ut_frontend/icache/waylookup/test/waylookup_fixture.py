@@ -6,6 +6,8 @@ from ..env import WayLookupEnv
 from ..env.waylookup_functionalcoverage import create_waylookup_coverage_groups
 import asyncio
 
+from ut_frontend.icache.async_task import cancel_and_await
+
 
 @toffee_test.fixture
 async def waylookup_env(toffee_request: toffee_test.ToffeeRequest):
@@ -100,23 +102,25 @@ async def waylookup_env(toffee_request: toffee_test.ToffeeRequest):
                 
             except Exception as e:
                 toffee.info(f"Timing monitor exception: {e}")
-                await waylookup_env.bundle.step(10)
+                raise
     
     # Start timing monitoring task in background
-    create_task(timing_monitor())
+    timing_task = create_task(timing_monitor())
+    timing_task.set_name("waylookup_timing_cov")
     toffee.info("Started background timing coverage monitoring task")
     
     yield waylookup_env
 
-    # Add timing coverage groups to the request for final reporting
-    toffee_request.cov_groups.extend(timing_groups)
-    toffee.info(f"Added {len(timing_groups)} timing coverage groups for final reporting")
-
-    cur_loop = asyncio.get_event_loop()
-    for task in asyncio.all_tasks(cur_loop):
-        if task.get_name() == "__clock_loop":
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                break
+    try:
+        await cancel_and_await(timing_task)
+    finally:
+        try:
+            # Add timing coverage groups to the request for final reporting
+            toffee_request.cov_groups.extend(timing_groups)
+            toffee.info(f"Added {len(timing_groups)} timing coverage groups for final reporting")
+        finally:
+            cur_loop = asyncio.get_event_loop()
+            for task in asyncio.all_tasks(cur_loop):
+                if task.get_name() == "__clock_loop":
+                    await cancel_and_await(task)
+                    break

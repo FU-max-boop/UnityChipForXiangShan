@@ -3,6 +3,7 @@ import toffee
 import toffee_test
 from toffee import start_clock, create_task
 from dut.ICacheMissUnit import DUTICacheMissUnit
+from ut_frontend.icache.async_task import cancel_and_await
 from ..env import ICacheMissUnitEnv
 from ..env.missunit_coverage import create_all_coverage_groups
 
@@ -68,31 +69,27 @@ async def icachemissunit_env(toffee_request: toffee_test.ToffeeRequest):
                 pass
             except Exception as exc:
                 toffee.info(f"[TimingCov] monitor exception: {exc}")
+                raise
 
         timing_task = create_task(timing_monitor())
         timing_task.set_name("missunit_timing_cov")
 
     yield icachemissunit_env
-    
-    if timing_task:
-        timing_task.cancel()
+
+    try:
+        if timing_task:
+            await cancel_and_await(timing_task)
+    finally:
         try:
-            await timing_task
-        except asyncio.CancelledError:
-            pass
+            # Include timing coverage groups in the final report
+            toffee_request.cov_groups.extend(timing_cov_groups)
 
-    # Include timing coverage groups in the final report
-    toffee_request.cov_groups.extend(timing_cov_groups)
-
-    # Sample all coverage groups
-    for coverage_group in regular_cov_groups + timing_cov_groups:
-        dut.StepRis(coverage_group.sample)
-        
-    cur_loop = asyncio.get_event_loop()
-    for task in asyncio.all_tasks(cur_loop):
-        if task.get_name() == "__clock_loop":
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                break
+            # Sample all coverage groups
+            for coverage_group in regular_cov_groups + timing_cov_groups:
+                dut.StepRis(coverage_group.sample)
+        finally:
+            cur_loop = asyncio.get_event_loop()
+            for task in asyncio.all_tasks(cur_loop):
+                if task.get_name() == "__clock_loop":
+                    await cancel_and_await(task)
+                    break
