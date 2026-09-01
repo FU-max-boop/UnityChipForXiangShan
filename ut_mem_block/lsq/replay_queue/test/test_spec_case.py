@@ -707,6 +707,252 @@ def _drive_replay_inputs_idle(bundle):
         getattr(bundle.io._stDataReadyVec, f'_{index}').value = False
 
 
+_C_MA = 0
+_C_TM = 1
+_C_FF = 2
+_C_DM = 4
+_C_RAR = 7
+_C_RAW = 8
+_C_MF = 10
+
+
+def _one_hot_cause(bit):
+    causes = [False] * 11
+    causes[bit] = True
+    return causes
+
+
+def _blocking_entry(cause_bit, key, rob_idx):
+    return IOEnq(
+        valid=True,
+        robIdx_flag=False,
+        robIdx_value=rob_idx,
+        loadWaitStrict=True,
+        lqIdx_flag=False,
+        lqIdx_value=10,
+        sqIdx_flag=False,
+        sqIdx_value=10,
+        handledByMSHR=cause_bit == _C_DM,
+        rep_info_mshr_id=key,
+        rep_info_full_fwd=False,
+        rep_info_data_inv_sq_idx_flag=False,
+        rep_info_data_inv_sq_idx_value=key,
+        rep_info_addr_inv_sq_idx_flag=False,
+        rep_info_addr_inv_sq_idx_value=key,
+        rep_info_last_beat=True,
+        rep_info_causes=_one_hot_cause(cause_bit),
+        rep_info_tlb_id=key,
+        rep_info_tlb_full=False,
+    )
+
+
+def _entry_values(group, count=3):
+    return [getattr(group, f'_{index}').value for index in range(count)]
+
+
+def _replay_valids(bundle):
+    return [
+        getattr(bundle.io._replay, f'_{lane}')._valid.value
+        for lane in range(3)
+    ]
+
+
+def _blocking_event_valids(bundle):
+    return [
+        *(getattr(bundle.io._storeAddrIn, f'_{lane}')._valid.value
+          for lane in range(2)),
+        *(getattr(bundle.io._storeDataIn, f'_{lane}')._valid.value
+          for lane in range(2)),
+        bundle.io._tlb_hint_resp._valid.value,
+        bundle.io._tl_d_channel._valid.value,
+    ]
+
+
+async def _prepare_blocking_matrix(loadqueue_replay_env):
+    await loadqueue_replay_env.agent.reset()
+    bundle = loadqueue_replay_env.agent.bundle
+    _drive_replay_inputs_idle(bundle)
+    bundle.io._rarFull.value = True
+    bundle.io._rawFull.value = True
+    bundle.io._loadMisalignFull.value = True
+    # FreeList's canAllocate outputs are registered.
+    await bundle.step(1)
+    return bundle
+
+
+async def _pulse_blocking_event(loadqueue_replay_env, event_kind, key):
+    store_addr = [StoreAddrIn(), StoreAddrIn()]
+    store_data = [StoreDataIn(), StoreDataIn()]
+    tlb_hint = TlbHint()
+    tl_channel = TLChannel()
+
+    if event_kind == 'store_addr':
+        store_addr[0] = StoreAddrIn(
+            valid=True,
+            sqIdx_flag=False,
+            sqIdx_value=key,
+            miss=False,
+        )
+    elif event_kind == 'store_data':
+        store_data[0] = StoreDataIn(
+            valid=True,
+            sqIdx_flag=False,
+            sqIdx_value=key,
+        )
+    elif event_kind == 'tlb':
+        tlb_hint = TlbHint(valid=True, id=key, replay_all=False)
+    elif event_kind == 'tl_d':
+        tl_channel = TLChannel(valid=True, mshrid=key)
+    else:
+        raise ValueError(f'unknown blocking event: {event_kind}')
+
+    await loadqueue_replay_env.agent.Update_blocking(
+        ReadySqPtr(flag=False, value=0),
+        ReadySqPtr(flag=False, value=0),
+        False,
+        store_addr,
+        store_data,
+        [False] * 56,
+        [False] * 56,
+        tlb_hint,
+        tl_channel,
+        True,
+        IOldWbPtr(flag=False, value=0),
+        True,
+    )
+
+
+_KEYED_BLOCKING_CASES = [
+    pytest.param(_C_MA, _C_FF, 'store_addr', id='memory-ambiguity'),
+    pytest.param(_C_TM, _C_DM, 'tlb', id='tlb-miss'),
+    pytest.param(_C_FF, _C_MA, 'store_data', id='forward-fail'),
+    pytest.param(_C_DM, _C_TM, 'tl_d', id='dcache-miss'),
+]
+
+
+@pytest.mark.parametrize('cause_bit,cross_bit,event_kind', _KEYED_BLOCKING_CASES)
+@toffee_test.testcase
+async def test_keyed_blocking_cause_selectivity(
+    loadqueue_replay_env: LoadQueueReplayEnv,
+    cause_bit,
+    cross_bit,
+    event_kind,
+):
+    bundle = await _prepare_blocking_matrix(loadqueue_replay_env)
+    inner = await loadqueue_replay_env.agent.Update_queue(
+        [
+            _blocking_entry(cause_bit, key=9, rob_idx=21),
+            _blocking_entry(cause_bit, key=10, rob_idx=22),
+            _blocking_entry(cross_bit, key=9, rob_idx=23),
+        ],
+        IORedirect(),
+    )
+
+    expected_causes = [1 << cause_bit, 1 << cause_bit, 1 << cross_bit]
+    assert _entry_values(inner._allocated) == [1, 1, 1]
+    assert _entry_values(inner._cause) == expected_causes
+    assert _entry_values(inner._blocking) == [1, 1, 1]
+    assert _entry_values(inner._scheduled) == [0, 0, 0]
+    assert _replay_valids(bundle) == [0, 0, 0]
+
+    await _pulse_blocking_event(loadqueue_replay_env, event_kind, key=9)
+
+    assert _entry_values(inner._allocated) == [1, 1, 1]
+    assert _entry_values(inner._cause) == expected_causes
+    assert _entry_values(inner._blocking) == [0, 1, 1]
+    assert _blocking_event_valids(bundle) == [False] * 6
+
+    await bundle.step(2)
+    assert _entry_values(inner._scheduled) == [1, 0, 0]
+    assert _replay_valids(bundle) == [1, 0, 0]
+    assert bundle.io._replay._0._bits._uop._robIdx._value.value == 21
+
+
+_LEVEL_BLOCKING_CASES = [
+    pytest.param('_rarFull', 0, id='rar-full'),
+    pytest.param('_rawFull', 1, id='raw-full'),
+    pytest.param('_loadMisalignFull', 2, id='misalign-full'),
+]
+
+
+@pytest.mark.parametrize('gate_name,released_slot', _LEVEL_BLOCKING_CASES)
+@toffee_test.testcase
+async def test_level_blocking_cause_selectivity(
+    loadqueue_replay_env: LoadQueueReplayEnv,
+    gate_name,
+    released_slot,
+):
+    bundle = await _prepare_blocking_matrix(loadqueue_replay_env)
+    inner = await loadqueue_replay_env.agent.Update_queue(
+        [
+            _blocking_entry(_C_RAR, key=9, rob_idx=31),
+            _blocking_entry(_C_RAW, key=9, rob_idx=32),
+            _blocking_entry(_C_MF, key=9, rob_idx=33),
+        ],
+        IORedirect(),
+    )
+
+    assert _entry_values(inner._allocated) == [1, 1, 1]
+    assert _entry_values(inner._cause) == [1 << _C_RAR, 1 << _C_RAW, 1 << _C_MF]
+    assert _entry_values(inner._blocking) == [1, 1, 1]
+    assert _entry_values(inner._scheduled) == [0, 0, 0]
+    assert _replay_valids(bundle) == [0, 0, 0]
+
+    gate = getattr(bundle.io, gate_name)
+    gate.value = False
+    await bundle.step(1)
+    gate.value = True
+
+    expected_blocking = [1, 1, 1]
+    expected_blocking[released_slot] = 0
+    assert _entry_values(inner._blocking) == expected_blocking
+    assert _entry_values(inner._scheduled) == [0, 0, 0]
+    assert _replay_valids(bundle) == [0, 0, 0]
+
+    await bundle.step(3)
+    expected_replay = [0, 0, 0]
+    expected_replay[released_slot] = 1
+    assert _entry_values(inner._scheduled) == expected_replay
+    assert _replay_valids(bundle) == expected_replay
+    replay = getattr(bundle.io._replay, f'_{released_slot}')
+    assert replay._bits._uop._robIdx._value.value == 31 + released_slot
+
+
+_STALE_BLOCKING_CASES = [
+    pytest.param(_C_MA, 'store_addr', id='memory-ambiguity'),
+    pytest.param(_C_TM, 'tlb', id='tlb-miss'),
+    pytest.param(_C_FF, 'store_data', id='forward-fail'),
+]
+
+
+@pytest.mark.parametrize('cause_bit,event_kind', _STALE_BLOCKING_CASES)
+@toffee_test.testcase
+async def test_matching_event_before_enqueue_is_not_reused(
+    loadqueue_replay_env: LoadQueueReplayEnv,
+    cause_bit,
+    event_kind,
+):
+    bundle = await _prepare_blocking_matrix(loadqueue_replay_env)
+    await _pulse_blocking_event(loadqueue_replay_env, event_kind, key=9)
+    assert _blocking_event_valids(bundle) == [False] * 6
+
+    inner = await loadqueue_replay_env.agent.Update_queue(
+        [_blocking_entry(cause_bit, key=9, rob_idx=41), IOEnq(), IOEnq()],
+        IORedirect(),
+    )
+
+    assert _entry_values(inner._allocated) == [1, 0, 0]
+    assert inner._cause._0.value == 1 << cause_bit
+    assert inner._blocking._0.value == 1
+    assert inner._scheduled._0.value == 0
+    assert _replay_valids(bundle) == [0, 0, 0]
+
+    await bundle.step(3)
+    assert inner._blocking._0.value == 1
+    assert inner._scheduled._0.value == 0
+    assert _replay_valids(bundle) == [0, 0, 0]
+
+
 @toffee_test.testcase
 async def test_l2_hint_releases_only_the_matching_mshr(loadqueue_replay_env: LoadQueueReplayEnv):
     await loadqueue_replay_env.agent.reset()
