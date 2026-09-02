@@ -136,3 +136,56 @@ def test_preprocessor_fails_closed_without_verilator(monkeypatch):
 def test_preprocessor_fails_closed_without_rtl_files():
     with pytest.raises(RuntimeError, match="without RTL files"):
         build_module._preprocess_assertion_gates([], 1)
+
+
+@pytest.mark.parametrize("export_result", [True, False])
+def test_build_validates_scope_before_export_and_preserves_result(
+    monkeypatch, export_result
+):
+    cfg = object()
+    rtl_files = ["RAS.v", "RASStack.sv"]
+    calls = []
+
+    def get_all_rtl_files(target, received_cfg):
+        calls.append(("discover", target, received_cfg))
+        return rtl_files
+
+    def validate_scope(received_files):
+        calls.append(("validate", received_files))
+
+    def picker_export(target, received_cfg, *, vflags):
+        calls.append(("export", target, received_cfg, vflags))
+        return export_result
+
+    monkeypatch.setattr(build_module, "get_all_rtl_files", get_all_rtl_files)
+    monkeypatch.setattr(
+        build_module, "_assert_expected_recovery_assertion_scope", validate_scope
+    )
+    monkeypatch.setattr(build_module, "picker_export", picker_export)
+
+    assert build_module.build(cfg) is export_result
+    assert calls == [
+        ("discover", "RAS", cfg),
+        ("validate", rtl_files),
+        ("export", "RAS", cfg, "-DASSERT_VERBOSE_COND=0;-DSTOP_COND=0"),
+    ]
+
+
+def test_build_does_not_export_when_scope_validation_fails(monkeypatch):
+    def reject_scope(_rtl_files):
+        raise RuntimeError("assertion scope changed")
+
+    monkeypatch.setattr(
+        build_module, "get_all_rtl_files", lambda _target, _cfg: ["RAS.v"]
+    )
+    monkeypatch.setattr(
+        build_module, "_assert_expected_recovery_assertion_scope", reject_scope
+    )
+    monkeypatch.setattr(
+        build_module,
+        "picker_export",
+        lambda *_args, **_kwargs: pytest.fail("export must remain fail-closed"),
+    )
+
+    with pytest.raises(RuntimeError, match="assertion scope changed"):
+        build_module.build(object())
